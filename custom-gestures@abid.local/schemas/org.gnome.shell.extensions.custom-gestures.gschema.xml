@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.custom-gestures"
+          path="/org/gnome/shell/extensions/custom-gestures/">
+    <key name="enable-window-switcher" type="b">
+      <default>true</default>
+      <summary>3-finger horizontal swipe switches windows</summary>
+      <description>When off, GNOME's own 3-finger workspace swipe is used.</description>
+    </key>
+    <key name="enable-window-manipulation" type="b">
+      <default>true</default>
+      <summary>3-finger vertical swipe / hold-and-swipe manages the focused window</summary>
+      <description>Up maximizes, down restores or minimizes, hold then left/right tiles. When off, GNOME's 3-finger overview swipe is used.</description>
+    </key>
+    <key name="enable-show-desktop" type="b">
+      <default>true</default>
+      <summary>Pinch to show desktop</summary>
+    </key>
+    <key name="pinch-finger-mode" type="u">
+      <range min="0" max="2"/>
+      <default>0</default>
+      <summary>Fingers for pinch: 0 = 3 or 4, 1 = only 3, 2 = only 4</summary>
+    </key>
+    <key name="sensitivity" type="d">
+      <range min="0.3" max="3.0"/>
+      <default>1.0</default>
+      <summary>Gesture sensitivity multiplier</summary>
+    </key>
+    <key name="hold-delay" type="u">
+      <range min="50" max="1000"/>
+      <default>150</default>
+      <summary>Milliseconds to rest 3 fingers before a swipe counts as hold-and-swipe (tiling)</summary>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,9 @@
+{
+  "uuid": "custom-gestures@abid.local",
+  "name": "Custom Gestures",
+  "description": "Touchpad gestures for GNOME 49/50 on Wayland: 3-finger swipe to switch windows, 3-finger up/down to maximize/minimize, hold + swipe to tile, pinch to show desktop. 4-finger swipes keep GNOME's workspace/overview gestures.",
+  "shell-version": ["49", "50"],
+  "settings-schema": "org.gnome.shell.extensions.custom-gestures",
+  "url": "https://github.com/harshadgavali/gnome-gesture-improvements",
+  "version": 1
+}

@@ -1,0 +1,4 @@
+/* Uses the theme's .tile-preview look; this only softens the corners. */
+.custom-gestures-preview {
+  border-radius: 12px;
+}
