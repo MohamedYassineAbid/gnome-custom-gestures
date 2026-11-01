@@ -23,6 +23,8 @@ export default class CustomGesturesPreferences extends ExtensionPreferences {
         page.add(swipe);
         swipe.add(this._switch(settings, 'enable-window-switcher',
             'Switch windows', 'Swipe left or right to move through open windows, release to focus'));
+        swipe.add(this._switch(settings, 'switcher-live-preview',
+            'Live window preview', 'Show the selected window itself while switching, with smooth fades'));
         swipe.add(this._switch(settings, 'enable-window-manipulation',
             'Manage the focused window',
             'Up: maximize · Down: restore or minimize · Rest fingers, then left/right: tile'));

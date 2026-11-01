@@ -7,6 +7,11 @@
       <summary>3-finger horizontal swipe switches windows</summary>
       <description>When off, GNOME's own 3-finger workspace swipe is used.</description>
     </key>
+    <key name="switcher-live-preview" type="b">
+      <default>true</default>
+      <summary>Show the selected window live while switching</summary>
+      <description>Cross-fades the selected window into view above a soft dim, then hands off smoothly on release.</description>
+    </key>
     <key name="enable-window-manipulation" type="b">
       <default>true</default>
       <summary>3-finger vertical swipe / hold-and-swipe manages the focused window</summary>

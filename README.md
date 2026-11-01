@@ -2,7 +2,7 @@
 
 | Gesture | Action |
 |---|---|
-| 3-finger swipe left/right | Window switcher; release to focus the selected window |
+| 3-finger swipe left/right | Window switcher with a live preview of the selected window; release to focus it |
 | 3-finger swipe up | Maximize focused window |
 | 3-finger swipe down | Restore (if maximized/tiled), otherwise minimize |
 | Rest 3 fingers ~150 ms, then swipe left/right | Tile window to left/right half |

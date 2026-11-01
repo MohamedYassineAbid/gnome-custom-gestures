@@ -9,7 +9,7 @@
 // else propagates untouched. That is why 4-finger swipes keep working as
 // GNOME's native workspace / overview gestures without patching shell internals.
 //
-//   3-finger swipe left/right ............ window switcher (like Alt+Tab)
+//   3-finger swipe left/right ............ window switcher with live preview
 //   3-finger swipe up .................... maximize focused window
 //   3-finger swipe down .................. restore (if maximized/tiled) or minimize
 //   3-finger hold, then swipe left/right . tile window to left/right half
@@ -18,6 +18,9 @@
 //   4-finger swipe ....................... GNOME default (workspaces / overview)
 
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
+import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -38,6 +41,15 @@ const HOLD_TO_SWIPE_WINDOW_MS = 150;
 // log2(pinch scale) needed to commit show-desktop / restore (≈ 1.35x).
 const PINCH_COMMIT = 0.43;
 const PREVIEW_ANIMATION_MS = 150;
+// Window switcher live preview ("peek"): the selected window is shown in place,
+// above a soft dim, and cross-fades as the selection moves.
+const PEEK_FADE_MS = 220;
+const PEEK_HANDOFF_MS = 260;
+const PEEK_SCALE = 0.965;
+const PEEK_DIM_OPACITY = 110; // 0-255 black over the other windows
+// Fraction of a step you must move past a boundary before the selection
+// changes; stops the highlight flickering when fingers hover near a boundary.
+const SWITCHER_HYSTERESIS = 0.3;
 // Tolerance when checking whether a window is still where we tiled it
 // (clients may round sizes to their own increments).
 const RECT_TOLERANCE = 12;
@@ -95,6 +107,9 @@ export default class CustomGesturesExtension extends Extension {
         this._manip = null;
         this._preview = null;
         this._pinch = null;
+        this._peek = null;
+        this._peekTimeouts = new Set();
+        this._fadingPeeks = new Set();
 
         // Windows we tiled: win -> {before, tiled}
         this._tiled = new Map();
@@ -111,6 +126,7 @@ export default class CustomGesturesExtension extends Extension {
         this._abortSwitcher();
         this._endManipulation(false);
         this._abortPinch();
+        this._destroyAllPeeks();
 
         this._preview?.destroy();
         this._preview = null;
@@ -306,7 +322,11 @@ export default class CustomGesturesExtension extends Extension {
 
         this._popup = popup;
         this._switcherStart = popup._selectedIndex;
+        this._switcherSteps = 0;
         this._switcherAcc = 0;
+
+        if (this._settings.get_boolean('switcher-live-preview'))
+            this._beginPeek(popup);
         return true;
     }
 
@@ -320,12 +340,26 @@ export default class CustomGesturesExtension extends Extension {
             return;
 
         const rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
-        this._switcherAcc += rtl ? -dx : dx;
+        // Clamp so overshooting past the first/last window doesn't have to be
+        // "unwound" before swiping back registers.
+        const minAcc = -(this._switcherStart + 0.5) * SWITCHER_STEP;
+        const maxAcc = (n - 1 - this._switcherStart + 0.5) * SWITCHER_STEP;
+        this._switcherAcc = Math.clamp(this._switcherAcc + (rtl ? -dx : dx), minAcc, maxAcc);
 
-        const steps = Math.trunc(this._switcherAcc / SWITCHER_STEP);
+        // Continuous position in steps, with hysteresis around each boundary.
+        const pos = this._switcherAcc / SWITCHER_STEP;
+        let steps = this._switcherSteps;
+        while (pos >= steps + 0.5 + SWITCHER_HYSTERESIS)
+            steps++;
+        while (pos <= steps - 0.5 - SWITCHER_HYSTERESIS)
+            steps--;
+        this._switcherSteps = steps;
+
         const index = Math.clamp(this._switcherStart + steps, 0, n - 1);
-        if (index !== popup._selectedIndex)
+        if (index !== popup._selectedIndex) {
             popup._select(index);
+            this._peekSelect(popup._items[index]?.window);
+        }
     }
 
     _endSwitcher(commit) {
@@ -336,19 +370,152 @@ export default class CustomGesturesExtension extends Extension {
         popup.disconnectObject(this);
 
         const item = popup._items[popup._selectedIndex];
-        if (commit && item?.window)
-            Main.activateWindow(item.window, global.get_current_time());
+        const win = commit && isWindowAlive(item?.window) ? item.window : null;
+        if (win)
+            Main.activateWindow(win, global.get_current_time());
 
+        // The window is now really on top, exactly where its preview is, so
+        // fading the preview out reveals it seamlessly.
+        this._endPeek(!!win);
         popup.fadeAndDestroy();
     }
 
     _abortSwitcher() {
         const popup = this._popup;
         this._popup = null;
+        this._destroyPeek();
         if (!popup)
             return;
         popup.disconnectObject(this);
         popup.destroy();
+    }
+
+    // ----- live preview while switching ----------------------------------
+
+    _beginPeek(popup) {
+        this._destroyPeek();
+
+        const layer = new Clutter.Actor({
+            x: 0,
+            y: 0,
+            width: global.stage.width,
+            height: global.stage.height,
+            reactive: false,
+        });
+        const dim = new Clutter.Actor({
+            background_color: new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255}),
+            width: global.stage.width,
+            height: global.stage.height,
+            opacity: 0,
+        });
+        layer.add_child(dim);
+
+        // Below the switcher popup, above the windows and panel.
+        Main.layoutManager.uiGroup.insert_child_below(layer, popup);
+
+        dim.ease({
+            opacity: PEEK_DIM_OPACITY,
+            duration: PEEK_FADE_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
+
+        this._peek = {layer, dim, clone: null, win: null};
+        this._peekSelect(popup._items[popup._selectedIndex]?.window);
+    }
+
+    _peekSelect(win) {
+        const peek = this._peek;
+        if (!peek || win === peek.win)
+            return;
+
+        // Fade the previous preview out (slightly shrinking) …
+        const old = peek.clone;
+        if (old) {
+            old.remove_all_transitions();
+            old.ease({
+                opacity: 0,
+                scale_x: PEEK_SCALE,
+                scale_y: PEEK_SCALE,
+                duration: PEEK_FADE_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onStopped: () => old.destroy(),
+            });
+        }
+        peek.clone = null;
+        peek.win = win;
+
+        const actor = isWindowAlive(win) ? win.get_compositor_private() : null;
+        if (!actor)
+            return;
+
+        // … and the new one in, growing into its real position.
+        const clone = new Clutter.Clone({
+            source: actor,
+            x: actor.x,
+            y: actor.y,
+            pivot_point: new Graphene.Point({x: 0.5, y: 0.5}),
+            scale_x: PEEK_SCALE,
+            scale_y: PEEK_SCALE,
+            opacity: 0,
+        });
+        peek.layer.add_child(clone);
+        clone.ease({
+            opacity: 255,
+            scale_x: 1,
+            scale_y: 1,
+            duration: PEEK_FADE_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        });
+        peek.clone = clone;
+    }
+
+    _endPeek(activated) {
+        const peek = this._peek;
+        this._peek = null;
+        if (!peek)
+            return;
+
+        const {layer, dim, clone} = peek;
+        const mode = Clutter.AnimationMode.EASE_OUT_CUBIC;
+        dim.remove_all_transitions();
+        dim.ease({opacity: 0, duration: PEEK_HANDOFF_MS, mode});
+
+        if (clone) {
+            clone.remove_all_transitions();
+            // When the window was activated it already sits under the clone at
+            // full size: settle the clone to 1:1 and dissolve into it.
+            clone.ease({
+                opacity: 0,
+                scale_x: activated ? 1 : PEEK_SCALE,
+                scale_y: activated ? 1 : PEEK_SCALE,
+                duration: PEEK_HANDOFF_MS,
+                mode,
+            });
+        }
+        // Clean up once the fade is done (tracked so disable() can cancel it).
+        this._fadingPeeks.add(layer);
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PEEK_HANDOFF_MS + 50, () => {
+            this._peekTimeouts.delete(id);
+            this._fadingPeeks.delete(layer);
+            layer.destroy();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._peekTimeouts.add(id);
+    }
+
+    _destroyPeek() {
+        this._peek?.layer.destroy();
+        this._peek = null;
+    }
+
+    _destroyAllPeeks() {
+        this._destroyPeek();
+        for (const id of this._peekTimeouts)
+            GLib.source_remove(id);
+        this._peekTimeouts.clear();
+        for (const layer of this._fadingPeeks)
+            layer.destroy();
+        this._fadingPeeks.clear();
     }
 
     // ----- maximize / minimize / tile ------------------------------------
