@@ -41,6 +41,11 @@ export default class CustomGesturesPreferences extends ExtensionPreferences {
         settings.bind('pinch-finger-mode', fingers, 'selected', Gio.SettingsBindFlags.DEFAULT);
         pinch.add(fingers);
 
+        const panel = new Adw.PreferencesGroup({title: 'Top bar'});
+        page.add(panel);
+        panel.add(this._switch(settings, 'enable-panel-scroll-volume',
+            'Scroll to change volume', 'Scroll up or down anywhere on the top bar'));
+
         const tuning = new Adw.PreferencesGroup({title: 'Tuning'});
         page.add(tuning);
 

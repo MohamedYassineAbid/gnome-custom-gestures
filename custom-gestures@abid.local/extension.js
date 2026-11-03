@@ -16,6 +16,7 @@
 //   3/4-finger spread .................... show desktop
 //   3/4-finger pinch ..................... bring windows back
 //   4-finger swipe ....................... GNOME default (workspaces / overview)
+//   scroll on the top bar ................ change output volume
 
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
@@ -118,10 +119,17 @@ export default class CustomGesturesExtension extends Extension {
 
         global.stage.connectObject(
             'captured-event::touchpad', this._onEvent.bind(this), this);
+
+        // Capture phase: the Activities button (workspace dots) has its own
+        // scroll handler that switches workspaces and stops the event, so a
+        // bubble-phase handler would never see scrolls over it.
+        Main.panel.connectObject(
+            'captured-event', this._onPanelScroll.bind(this), this);
     }
 
     disable() {
         global.stage.disconnectObject(this);
+        Main.panel.disconnectObject(this);
 
         this._abortSwitcher();
         this._endManipulation(false);
@@ -134,6 +142,34 @@ export default class CustomGesturesExtension extends Extension {
         this._tiled = null;
         this._desktopWindows = null;
         this._settings = null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Top bar scroll → volume
+    // ---------------------------------------------------------------------
+
+    _onPanelScroll(actor, event) {
+        if (event.type() !== Clutter.EventType.SCROLL)
+            return Clutter.EVENT_PROPAGATE;
+        if (!this._settings.get_boolean('enable-panel-scroll-volume'))
+            return Clutter.EVENT_PROPAGATE;
+
+        // Reuse the sound indicator's own handler so steps, the 100% cap,
+        // "allow above 100%" and the OSD all match the volume icon exactly.
+        const indicator = Main.panel.statusArea.quickSettings?._volumeOutput;
+        if (!indicator?._output || typeof indicator._handleScrollEvent !== 'function')
+            return Clutter.EVENT_PROPAGATE;
+
+        // Touchpads (and hi-res wheels) produce smooth scroll events plus
+        // pointer-emulated discrete copies. The volume handler only acts on
+        // the real ones and propagates the copies, but the Activities
+        // button's workspace scroll acts *only* on discrete events, so the
+        // copies must be swallowed here or the workspace still changes.
+        if (event.get_flags() & Clutter.EventFlags.FLAG_POINTER_EMULATED)
+            return Clutter.EVENT_STOP;
+
+        indicator._handleScrollEvent(indicator._output, event);
+        return Clutter.EVENT_STOP;
     }
 
     // ---------------------------------------------------------------------

@@ -36,5 +36,9 @@
       <default>150</default>
       <summary>Milliseconds to rest 3 fingers before a swipe counts as hold-and-swipe (tiling)</summary>
     </key>
+    <key name="enable-panel-scroll-volume" type="b">
+      <default>true</default>
+      <summary>Scroll on the top bar to change volume</summary>
+    </key>
   </schema>
 </schemalist>

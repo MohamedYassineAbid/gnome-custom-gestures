@@ -9,6 +9,7 @@
 | 3- or 4-finger spread | Show desktop |
 | 3- or 4-finger pinch | Bring those windows back |
 | 4-finger swipe | GNOME default: left/right = workspaces, up/down = overview |
+| Scroll on the top bar | Change volume (up = louder) |
 
 A live preview shows the target before you lift your fingers. Reverse the
 swipe before lifting to cancel.
